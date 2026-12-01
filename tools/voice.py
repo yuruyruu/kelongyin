@@ -1,4 +1,4 @@
-"""逐句生成旁白：千问 Qwen3-TTS Base 克隆 ref.wav 的声音，每句生成 N 遍，用 Whisper 回听打分，留最好的一遍。
+"""逐句生成旁白：用选定的本机配音模型克隆 ref.wav 的声音，每句生成 N 遍，用 Whisper 回听打分，留最好的一遍。
 （从《卡字》的同名工具改来：念对的比例改成逐字和拼音取高的那个，同音字不再冤枉念对的那一遍。）
 
 用法：python voice.py <稿子.txt> <输出目录> [--takes 4] [--only 1,2,5] [--lang en]
@@ -25,7 +25,8 @@ import librosa, mlx_whisper, numpy as np, soundfile as sf
 import mlx.core as mx
 from mlx_audio.tts.generate import generate_audio
 from mlx_audio.tts.utils import load_model
-from recorder.model_choice import recorded_model
+from local_tts import load_vox_mlx, render_cli
+from recorder.model_choice import CLI_MODELS, VOX_MLX, model_for_reference
 
 ap = argparse.ArgumentParser()
 ap.add_argument("script"); ap.add_argument("out")
@@ -46,6 +47,7 @@ ap.add_argument("--temperature", type=float, default=None)
 ap.add_argument("--chunk-words", type=int, default=0)
 ap.add_argument("--fit-rate", action="store_true")
 pre, _ = ap.parse_known_args()
+cfg = {}
 if pre.voice:   # 声音包：ref.wav（已经加快过）、ref.txt、voiceprint.npy、like.npy、voice.json（只借音色的包没有 ref）
     V = Path(pre.voice); cfg = json.loads((V/"voice.json").read_text("utf-8")) if (V/"voice.json").exists() else {}
     ap.set_defaults(**({"ref": str(V/"ref.wav")} if (V/"ref.wav").exists() else {}),
@@ -53,8 +55,16 @@ if pre.voice:   # 声音包：ref.wav（已经加快过）、ref.txt、voiceprin
                     **({"voiceprint": [str(V/"voiceprint.npy")]} if (V/"voiceprint.npy").exists() else {}),
                     **({"like": [str(V/"like.npy")]} if (V/"like.npy").exists() else {}))
 a = ap.parse_args()
-ref_model = recorded_model(Path(a.ref).expanduser().resolve().parent)
-a.model = a.model or ref_model or "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
+ref_model = model_for_reference(a.ref)
+saved_model = cfg.get("model") if a.voice else None
+a.model = a.model or ref_model or saved_model or "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
+uses_reference_only = a.model in CLI_MODELS or a.model == VOX_MLX
+if uses_reference_only:
+    if pre.voiceprint_only or pre.voiceprint or pre.like or pre.temperature is not None:
+        ap.error("这个模型使用参考录音克隆，不支持千问专用的声纹或 temperature 参数。")
+    if not Path(a.ref).is_file():
+        ap.error("这个模型需要一段参考录音，请指定 --ref 或含 ref.wav 的声音包。")
+    a.voiceprint_only, a.voiceprint, a.like, a.temperature = False, [], [], None
 EN = a.lang == "en"
 # mlx-audio 只认 "chinese" / "english" 这类全名；传 "zh" 会不报错地退回自动识别（实测 mlx-audio 0.6.5）
 LANG_NAME = {"zh": "chinese", "en": "english"}.get(a.lang, a.lang)
@@ -80,9 +90,9 @@ if a.voiceprint_only:
 else:
     VOICE = {"ref": digest(REF) + hashlib.sha1(REF_TEXT.encode("utf-8")).hexdigest()[:12], "voiceprint": sorted(digest(p) for p in VPS)}
 # 用声音包时沿用包里记的声音标记：存包那次用录音算的声纹和包里的 .npy 是同一个声音，缓存要认得
-if pre.voice and cfg.get("voice_key") and REF == V/"ref.wav" and VPS == ([V/"voiceprint.npy"] if (V/"voiceprint.npy").exists() else []):
-    VOICE = cfg["voice_key"]
-if ref_model:
+if not uses_reference_only and pre.voice and cfg.get("voice_key") and REF == V/"ref.wav" and VPS == ([V/"voiceprint.npy"] if (V/"voiceprint.npy").exists() else []):
+    VOICE = dict(cfg["voice_key"])
+if ref_model or pre.model or saved_model:
     VOICE["model"] = a.model
 # 温度、整段念、变速也会改出来的声音，记进声音标记（都用默认时标记和以前一样，旧缓存照样认）
 VOICE.update({k: v for k, v in (("temperature", a.temperature), ("chunk_words", a.chunk_words),
@@ -265,7 +275,8 @@ def cached_of(it):
     """以前没记声音的缓存照旧能用；记了声音的，要同一个声音才能用"""
     c = CACHE/key(it["say"]); j = c.with_suffix(".json")
     d = json.loads(j.read_text("utf-8")) if j.exists() else None
-    return d if d and c.with_suffix(".wav").exists() and d.get("voice", VOICE) == VOICE else None
+    legacy_voice = None if "model" in VOICE else VOICE
+    return d if d and c.with_suffix(".wav").exists() and d.get("voice", legacy_voice) == VOICE else None
 
 
 def from_cache(it, d):
@@ -283,6 +294,15 @@ def put(it, y, sr, info):
 def synth(text, budget, prefix):
     """生成一遍，返回 wav 路径"""
     global model
+    if a.model in CLI_MODELS:
+        return render_cli(a.model, text, REF, REF_TEXT, a.lang, Path(prefix + ".wav"))
+    if a.model == VOX_MLX:
+        if model is None:
+            model = load_vox_mlx()
+        parts = list(model.generate(text=text, ref_audio=str(REF), max_tokens=budget))
+        output = Path(prefix + ".wav")
+        sf.write(output, np.concatenate([np.asarray(p.audio).reshape(-1) for p in parts]), parts[0].sample_rate)
+        return output
     if model is None: model = load_model(a.model); setup(model)
     for old in WORK.glob(Path(prefix).name + "*.wav"): old.unlink()
     samp = {"temperature": a.temperature} if a.temperature else {}

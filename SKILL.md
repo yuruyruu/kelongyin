@@ -33,6 +33,8 @@ description: 克隆音：用开源模型克隆自己的声音，配出听不出 
 
 ## 开工前
 
+本机录音页会让用户先选配音模型。用这组录音配音时，给 `tools/voice.py` 传入同目录下的参考音，程序会读取 `tts-model.json`。用 `tools/ref_prep.py` 清理录音时，输出参考段会附带模型选择。也可用 `--model` 明确指定模型。OmniVoice、VoxCPM2 原版和 MLX 8-bit 版都使用参考音频，部署方式见 `tools/recorder/README.md`。
+
 1. 跑 `python tools/doctor.py`，看缺什么。三个克隆模型目前在苹果芯片的 Mac 上用 mlx-audio 实测过；别的平台按它给的替代办法走，并告诉用户。
 2. 问清楚（用户没说的才问）：旁白给什么片子用、大概多长、有没有现成的稿子、能不能录 20 分钟左右的参考。
 3. 录音用 `tools/recorder/`：浏览器打开，按提示一条一条录，页面会实时显示底噪和信噪比。

@@ -19,6 +19,7 @@ import numpy as np, soundfile as sf, librosa, pyloudnorm as pyln
 from scipy.ndimage import uniform_filter
 from scipy.signal import butter, sosfiltfilt
 import mlx_whisper
+from recorder.model_choice import model_for_reference
 
 ap = argparse.ArgumentParser()
 ap.add_argument("read", nargs="*", help="照着 --script 念的录音")
@@ -239,7 +240,11 @@ for n, c in enumerate(top, 1):
     F = files[c["file"]]; name = "ref" if n == 1 else f"ref_{n}"
     sf.write(OUT/f"{name}.wav", level(fade(F["y"][int(c["s"]*F["sr"]):int(c["e"]*F["sr"])], F["sr"]), F["sr"]), F["sr"], subtype="PCM_24")
     (OUT/f"{name}.txt").write_text(c["text"] + "\n", "utf-8")
-    (OUT/f"{name}.json").write_text(json.dumps({**c, "source": F["path"]}, ensure_ascii=False, indent=1), "utf-8")
+    metadata = {**c, "source": F["path"]}
+    model = model_for_reference(F["path"])
+    if model:
+        metadata["tts_model"] = model
+    (OUT/f"{name}.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=1), "utf-8")
 
 # like/：参考段以外的每一句，给 voice.py 量"像不像你"、算平均声纹
 R = top[0]; n_like = 0

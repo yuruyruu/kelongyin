@@ -154,8 +154,8 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
 const $ = s => document.querySelector(s);
 const L = {
 zh:{
-  chooseModel:'选择配音模型', modelPrompt:'请选择模型', modelLocal:'千问 {0}（本机）', noModel:'本机暂无可用的配音模型',
-  noModelHelp:'请先下载兼容的千问配音模型，重启录音服务后即可选择。',
+  chooseModel:'选择配音模型', modelPrompt:'请选择模型', modelLocal:'{0}（本机）', noModel:'本机暂无可用的配音模型',
+  noModelHelp:'请先安装兼容的本机配音引擎和模型，再重启录音服务。',
   title:'录音', local:'录音只保存在这台电脑上', savedTo:'保存到 {0}', progress:'必录 {0} / {1}',
   enable:'开启麦克风', noise:'快速测噪声（3 秒，不保存）', quietPls:'请保持安静…',
   peakNone:'峰值 --', peak:'峰值 {0} dB', meterHint:'念的时候，峰值保持在 -18 到 -6 dB 最好。',
@@ -189,7 +189,7 @@ zh:{
 },
 en:{
   chooseModel:'Choose a voice model', modelPrompt:'Select a model', modelLocal:'{0} (local)', noModel:'No local voice model available',
-  noModelHelp:'Download a compatible Qwen voice model, then restart the recorder to select it.',
+  noModelHelp:'Install a compatible local voice engine and its model, then restart the recorder.',
   title:'Recorder', local:'Recordings stay on this computer', savedTo:'Saving to {0}', progress:'Required {0} / {1}',
   enable:'Turn on microphone', noise:'Quick noise check (3 s, not saved)', quietPls:'Stay quiet…',
   peakNone:'Peak --', peak:'Peak {0} dB', meterHint:'While reading, keep peaks between -18 and -6 dB.',
@@ -708,7 +708,10 @@ refresh().then(() => {
   const models = Object.entries(S.tts_models || {});
   modelPicker.options[0].textContent = models.length ? U.modelPrompt : U.noModel;
   modelPicker.options[0].disabled = true;
-  for (const [id, name] of models) modelPicker.add(new Option(fmt(U.modelLocal, name), id));
+  for (const [id, name] of models) {
+    const label = U === L.zh && name.startsWith('Qwen3-TTS') ? '千问 ' + name : name;
+    modelPicker.add(new Option(fmt(U.modelLocal, label), id));
+  }
   modelPicker.value = '';
   modelPicker.disabled = !models.length;
   if (!models.length){

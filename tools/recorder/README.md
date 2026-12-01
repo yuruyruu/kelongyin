@@ -16,6 +16,10 @@ python tools/recorder/server.py --list 录音清单.json --out ref/raw
 
 首次安装且菜单为空时，可在配音工具的 Python 环境中运行 `hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`，下载完成后重启录音服务。
 
+菜单按本机已有的权重和运行环境显示模型。支持千问 Qwen3-TTS、OmniVoice 和 VoxCPM2。OmniVoice 与 VoxCPM2 原版通过本机的 `omnivoice-infer`、`voxcpm` 运行，支持 macOS 上 VoiceStudio 的默认安装位置，或已加入 PATH 的命令。VoxCPM2 原版在 Mac 上使用 CPU。
+
+已有 VoxCPM2 的 MLX 8-bit 权重时，将其目录链接到 `~/.local/share/kelongyin/models/VoxCPM2-8bit`，或通过 `KELONGYIN_VOXCPM2_MLX_DIR` 告知录音服务和配音程序实际路径。重启服务后即可选择。网页里的模型用于后续配音，录音文字核对使用 Whisper。
+
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `--list` | `list_zh.json`（和本文件同一层） | 录音清单，格式见下文。`list_en.json` 是英文的例子 |
