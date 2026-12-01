@@ -25,13 +25,14 @@ import librosa, mlx_whisper, numpy as np, soundfile as sf
 import mlx.core as mx
 from mlx_audio.tts.generate import generate_audio
 from mlx_audio.tts.utils import load_model
+from recorder.model_choice import recorded_model
 
 ap = argparse.ArgumentParser()
 ap.add_argument("script"); ap.add_argument("out")
 ap.add_argument("--ref", default=str(Path(__file__).with_name("ref.wav")))
 ap.add_argument("--takes", type=int, default=4)
 ap.add_argument("--only", default="")
-ap.add_argument("--model", default="mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16")
+ap.add_argument("--model")
 ap.add_argument("--asr", default="mlx-community/whisper-large-v3-turbo")
 ap.add_argument("--hint", default="")
 ap.add_argument("--lang", default="zh", choices=["zh", "en"])
@@ -52,6 +53,8 @@ if pre.voice:   # 声音包：ref.wav（已经加快过）、ref.txt、voiceprin
                     **({"voiceprint": [str(V/"voiceprint.npy")]} if (V/"voiceprint.npy").exists() else {}),
                     **({"like": [str(V/"like.npy")]} if (V/"like.npy").exists() else {}))
 a = ap.parse_args()
+ref_model = recorded_model(Path(a.ref).expanduser().resolve().parent)
+a.model = a.model or ref_model or "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
 EN = a.lang == "en"
 # mlx-audio 只认 "chinese" / "english" 这类全名；传 "zh" 会不报错地退回自动识别（实测 mlx-audio 0.6.5）
 LANG_NAME = {"zh": "chinese", "en": "english"}.get(a.lang, a.lang)
@@ -79,6 +82,8 @@ else:
 # 用声音包时沿用包里记的声音标记：存包那次用录音算的声纹和包里的 .npy 是同一个声音，缓存要认得
 if pre.voice and cfg.get("voice_key") and REF == V/"ref.wav" and VPS == ([V/"voiceprint.npy"] if (V/"voiceprint.npy").exists() else []):
     VOICE = cfg["voice_key"]
+if ref_model:
+    VOICE["model"] = a.model
 # 温度、整段念、变速也会改出来的声音，记进声音标记（都用默认时标记和以前一样，旧缓存照样认）
 VOICE.update({k: v for k, v in (("temperature", a.temperature), ("chunk_words", a.chunk_words),
                                  ("fit_rate", a.rate if a.fit_rate else 0)) if v})

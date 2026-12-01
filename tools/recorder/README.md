@@ -12,7 +12,9 @@
 python tools/recorder/server.py --list 录音清单.json --out ref/raw
 ```
 
-然后用浏览器打开 http://127.0.0.1:8765 ，点「开启麦克风」。
+用浏览器打开 http://127.0.0.1:8765 。第一项是「选择配音模型」。选好本机模型后，点「开启麦克风」开始录音。选择会保存到本组录音目录。用其中的录音作为 `voice.py --ref` 时，配音会沿用所选模型。
+
+首次安装且菜单为空时，可在配音工具的 Python 环境中运行 `hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`，下载完成后重启录音服务。
 
 | 参数 | 默认 | 说明 |
 |---|---|---|

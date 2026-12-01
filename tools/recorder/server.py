@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from model_choice import CHOICE_FILE, installed_models
 
 HERE = Path(__file__).resolve().parent
 MAX_BODY = 80 * 1024 * 1024
@@ -57,6 +58,7 @@ OUT = Path(A.out).expanduser().resolve()
 OLD, ORIG = OUT / "_old", OUT / "_orig"
 STATE, SKIPS = OUT / "takes.json", OUT / "skipped.json"
 PORT = A.port
+LOCAL_MODELS = installed_models()
 
 lock = threading.Lock()
 jobs = queue.Queue()
@@ -497,6 +499,7 @@ class Handler(BaseHTTPRequestHandler):
                     "lang": LANG, "ui": CFG.get("ui", LANG), "out": str(OUT), "port": PORT,
                     "thresholds": TH, "places": PLACES, "asr": asr_note,
                     "items": public_items(), "takes": takes, "skipped": sorted(skipped),
+                    "tts_models": LOCAL_MODELS,
                 })
         m = re.match(r"^/api/audio/([A-Za-z0-9_-]+)$", path)
         if m and m[1] in SLOTS and (OUT / f"{m[1]}.wav").exists():
@@ -514,6 +517,23 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok() or self.headers.get("X-Recorder") != "1":
             return self.send_json({"error": "forbidden"}, 403)
         path, _, query = self.path.partition("?")
+        if path == "/api/tts-model":
+            body = self.read_body(1024)
+            try:
+                choice = json.loads(body or b"null")
+            except ValueError:
+                choice = None
+            if not isinstance(choice, str) or choice not in LOCAL_MODELS:
+                return self.send_json({"error": "模型不可用"}, 400)
+            try:
+                with lock:
+                    target = OUT / CHOICE_FILE
+                    tmp = target.with_suffix(".tmp")
+                    tmp.write_text(json.dumps({"model": choice}), "utf-8")
+                    tmp.replace(target)
+            except OSError:
+                return self.send_json({"error": "无法保存模型选择"}, 500)
+            return self.send_json({"model": choice})
         m = re.match(r"^/api/skip/([A-Za-z0-9-]+)$", path)
         if m:
             body = self.read_body(10_000)

@@ -24,6 +24,8 @@ h1{font-size:20px;margin:0;font-weight:650}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .intro{font-size:14px;color:var(--muted);white-space:pre-line}
 .mic{display:grid;gap:10px}
+.model-picker,.recording-steps{display:grid;gap:14px}
+.model-picker select{width:100%;max-width:440px}
 .mic-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 select{flex:1 1 220px;min-width:0;font:inherit;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
@@ -91,8 +93,14 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
 <div class="wrap">
   <header>
     <h1 id="title"></h1>
-    <div class="sub"><span id="progress"></span> · <span id="localNote"></span></div>
+    <div class="sub" id="recordingSummary" hidden><span id="progress"></span> · <span id="localNote"></span></div>
   </header>
+  <section class="card model-picker">
+    <label id="modelLabel" for="ttsModel">选择配音模型</label>
+    <select id="ttsModel" disabled><option value="">请选择模型</option></select>
+    <div id="modelError" class="err" role="alert" hidden></div>
+  </section>
+  <div class="recording-steps" id="recordingSteps" hidden>
   <div class="sub" id="outPath"></div>
 
   <section class="card intro" id="intro" hidden></section>
@@ -141,12 +149,15 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
   <section class="card" aria-label="progress">
     <div class="rows" id="grid"></div>
   </section>
+  </div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
 const L = {
 zh:{
+  chooseModel:'选择配音模型', modelPrompt:'请选择模型', modelLocal:'千问 {0}（本机）', noModel:'本机暂无可用的配音模型',
+  noModelHelp:'请先下载兼容的千问配音模型，重启录音服务后即可选择。',
   title:'录音', local:'录音只保存在这台电脑上', savedTo:'保存到 {0}', progress:'必录 {0} / {1}',
   enable:'开启麦克风', noise:'快速测噪声（3 秒，不保存）', quietPls:'请保持安静…',
   peakNone:'峰值 --', peak:'峰值 {0} dB', meterHint:'念的时候，峰值保持在 -18 到 -6 dB 最好。',
@@ -179,6 +190,8 @@ zh:{
   done:'必录的 {0} 条都录好了，回到对话告诉我一声就行。', skipped:'跳过', mark:{ok:'✓', bad:'!'}
 },
 en:{
+  chooseModel:'Choose a voice model', modelPrompt:'Select a model', modelLocal:'{0} (local)', noModel:'No local voice model available',
+  noModelHelp:'Download a compatible Qwen voice model, then restart the recorder to select it.',
   title:'Recorder', local:'Recordings stay on this computer', savedTo:'Saving to {0}', progress:'Required {0} / {1}',
   enable:'Turn on microphone', noise:'Quick noise check (3 s, not saved)', quietPls:'Stay quiet…',
   peakNone:'Peak --', peak:'Peak {0} dB', meterHint:'While reading, keep peaks between -18 and -6 dB.',
@@ -647,6 +660,30 @@ function render(){
   $('#doneBanner').textContent = S.done || fmt(U.done, req.length);
 }
 
+function showRecordingSteps(){
+  $('#recordingSteps').hidden = false;
+  $('#recordingSummary').hidden = false;
+}
+const modelPicker = $('#ttsModel');
+let confirmedModel = '';
+modelPicker.onchange = async () => {
+  const choice = modelPicker.value;
+  if (!choice) return;
+  modelPicker.disabled = true;
+  $('#modelError').hidden = true;
+  try {
+    await put('/api/tts-model', JSON.stringify(choice), 'application/json');
+    confirmedModel = choice;
+    showRecordingSteps();
+    $('#enable').focus();
+  } catch (err) {
+    modelPicker.value = confirmedModel;
+    $('#modelError').textContent = err.message;
+    $('#modelError').hidden = false;
+  } finally {
+    modelPicker.disabled = false;
+  }
+};
 $('#enable').onclick = () => startMic();
 $('#device').onchange = e => { startMic(e.target.value); e.target.blur(); };
 $('#noise').onclick = e => { e.target.blur(); testNoise(); };
@@ -658,6 +695,7 @@ $('#file').onchange = e => importFile(e.target.files[0]);
 $('#skipBtn').onclick = e => { e.currentTarget.blur(); toggleSkip(); };
 addEventListener('resize', () => { if (!$('#meterRow').hidden) resizeMeter(); });
 addEventListener('keydown', e => {
+  if ($('#recordingSteps').hidden) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   if (e.code === 'Space'){
     e.preventDefault();
@@ -672,6 +710,17 @@ refresh().then(() => {
   document.documentElement.lang = S.ui === 'en' ? 'en' : 'zh-CN';
   document.title = S.title || U.title;
   $('#title').textContent = S.title || U.title;
+  $('#modelLabel').textContent = U.chooseModel;
+  const models = Object.entries(S.tts_models || {});
+  modelPicker.options[0].textContent = models.length ? U.modelPrompt : U.noModel;
+  modelPicker.options[0].disabled = true;
+  for (const [id, name] of models) modelPicker.add(new Option(fmt(U.modelLocal, name), id));
+  modelPicker.value = '';
+  modelPicker.disabled = !models.length;
+  if (!models.length){
+    $('#modelError').textContent = U.noModelHelp;
+    $('#modelError').hidden = false;
+  }
   $('#localNote').textContent = U.local;
   $('#outPath').textContent = fmt(U.savedTo, S.out);
   if (S.intro){ $('#intro').hidden = false; $('#intro').textContent = S.intro; }
