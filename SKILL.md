@@ -1,9 +1,9 @@
 ---
-name: kaikou
-description: 开口：用开源模型克隆自己的声音，配出听不出 AI 味的旁白。一整条流程：录底噪和预处理、分场景录参考、本地克隆（Qwen3-TTS / VoxCPM / LongCat）、每句配几遍让另一个 AI 回听挑选、把稿子改成人话、变速和停顿响度规整，外加空谷回响、老录音机、水下这类人声音效。Use when the user wants voice cloning, a cloned voice-over or narration, 声音克隆, 克隆配音, AI 配音去 AI 味, 口播稿改成人话, natural-sounding TTS narration, or voice effects like echo, old tape or underwater.
+name: kelongyin
+description: 克隆音：用开源模型克隆自己的声音，配出听不出 AI 味的旁白。一整条流程：录底噪和预处理、分场景录参考、本地克隆（Qwen3-TTS / VoxCPM / LongCat）、每句配几遍让另一个 AI 回听挑选、把稿子改成人话、变速和停顿响度规整，外加空谷回响、老录音机、水下这类人声音效。Use when the user wants voice cloning, a cloned voice-over or narration, 声音克隆, 克隆配音, AI 配音去 AI 味, 口播稿改成人话, natural-sounding TTS narration, or voice effects like echo, old tape or underwater.
 ---
 
-# 开口
+# 克隆音
 
 开源的克隆模型已经很强了，可同一个人、同一个模型，做出来的效果可以相差非常远。
 差距在流程里：录音的环境、参考的讲法、挑哪一遍、稿子怎么写、后期怎么收。AI 味不光藏在字里，还藏在声音里，光改字只改对了一头。
@@ -87,5 +87,5 @@ description: 开口：用开源模型克隆自己的声音，配出听不出 AI 
 | `tools/polyphone.py` | 多音字检查 | 《卡字》 |
 | `tools/lint_script.py` | 稿子检查（人话规矩） | 《卡字》，加了 AI 稿高频写法、句长变化、语气词、口头禅、成语 |
 | `tools/pace.py`、`tools/tempo.py`、`tools/timeline.py` | 停顿规整、变速不变调、逐字时间 | 《卡字》 |
-| `tools/fx.py` | 人声音效预设 | 开口新写 |
+| `tools/fx.py` | 人声音效预设 | 原项目原创 |
 | `tools/doctor.py` | 环境检查 | 《卡字》 |

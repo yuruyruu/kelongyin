@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""开口的录音页：照着一份录音清单（JSON）一条一条录，自动命名、保存，每条录完马上量音量、底噪、信噪比，
+"""克隆音的录音页：照着一份录音清单（JSON）一条一条录，自动命名、保存，每条录完马上量音量、底噪、信噪比，
 再用 Whisper 转回文字和稿子比对。只监听 127.0.0.1，录音只存在这台电脑上。
 
 用法：
@@ -44,7 +44,7 @@ DEFAULT_TH = {
     "tail_drop_min": 6.0,   # 字尾 120 毫秒内电平掉不到这么多，说明回声偏重
 }
 
-ap = argparse.ArgumentParser(description="开口录音页")
+ap = argparse.ArgumentParser(description="克隆音录音页")
 ap.add_argument("--list", default=str(HERE / "list_zh.json"), help="录音清单 JSON")
 ap.add_argument("--out", default="ref/raw", help="录音保存到哪个文件夹")
 ap.add_argument("--port", type=int, default=8765)

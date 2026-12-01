@@ -23,3 +23,6 @@ SOFTWARE.
 Documentation (SKILL.md, AGENTS.md, docs/, README files) and the bench media
 (bench/anc/narration.wav, bench/videos/) are licensed under Creative Commons
 Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Original project: Kaikou, by Yiyang (https://github.com/syydaniel/kaikou).
+Kelongyin changes the project name, installation paths and tool labels.

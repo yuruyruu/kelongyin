@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""开口的盲听页：同一段试听稿的几个克隆版本，打乱顺序、藏起名字，只凭耳朵打分、挑一个。
+"""克隆音的盲听页：同一段试听稿的几个克隆版本，打乱顺序、藏起名字，只凭耳朵打分、挑一个。
 只监听 127.0.0.1，音频和打分只在这台电脑上。
 
 用法：
@@ -372,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     global R, PORT
-    ap = argparse.ArgumentParser(description="开口盲听页")
+    ap = argparse.ArgumentParser(description="克隆音盲听页")
     ap.add_argument("round_dir", help="这一轮的文件夹：候选 wav 加上 text.txt")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--lufs", type=float, default=-23.0, help="响度拉平的目标（默认 -23 LUFS）")

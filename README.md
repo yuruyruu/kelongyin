@@ -1,10 +1,12 @@
-# 开口 Kaikou
+# 克隆音
+
+维护者：尹兴旺
 
 **让克隆的声音，一开口就说人话。**
 
 开源的声音克隆模型已经很强了，可同一个人、同一个模型，做出来的效果可以相差非常远。AI 味不光藏在字里，还藏在声音里：录音的环境、参考的讲法、挑哪一遍、稿子怎么写、后期怎么收，每一步都会留下痕迹。
 
-开口是一个给 AI 助手（Claude Code、Codex 等）用的 skill，把这一整条流程交给它：
+克隆音是一个给 AI 助手（Claude Code、Codex 等）用的 skill，把这一整条流程交给它：
 
 1. **录音与预处理**：先空录 5 秒量底噪，环境不行先换环境；清理参考，回声重时去混响。
 2. **分场景录参考**：讲解、聊天、讲故事、中英夹杂、有劲的开场，做什么内容用什么讲法。
@@ -14,19 +16,19 @@
 6. **后期**：变速不变调、停顿按意思重排、逐句响度拉平、轻处理。
 7. **音效设计**（可选）：空谷回响、老式录音机、水下说话。
 
-和只改稿子的去 AI 味工具不同，开口管的是从录音到成片的整条链。
+和只改稿子的去 AI 味工具不同，克隆音管的是从录音到成片的整条链。
 
 ## 安装
 
 把这个仓库的地址发给你的 AI 助手，跟它说"帮我安装这个 skill"。或者手动：
 
 ```bash
-git clone https://github.com/syydaniel/kaikou ~/.claude/skills/kaikou
-pip install -r ~/.claude/skills/kaikou/tools/requirements.txt
-python ~/.claude/skills/kaikou/tools/doctor.py
+git clone https://github.com/yuruyruu/kelongyin ~/.claude/skills/kelongyin
+pip install -r ~/.claude/skills/kelongyin/tools/requirements.txt
+python ~/.claude/skills/kelongyin/tools/doctor.py
 ```
 
-然后跟 AI 说："用开口，帮我用自己的声音配这段旁白。"
+然后跟 AI 说："用克隆音，帮我用自己的声音配这段旁白。"
 
 ## 需要什么
 
@@ -44,8 +46,10 @@ tools/          录音页、参考清理、克隆、回听打分、稿子检查�
 
 ## 和《卡字》的关系
 
-开口是《卡字》（让讲解动画卡在旁白的字上，https://github.com/syydaniel/kazi）的姊妹 skill。卡字管"画面跟着声音走"，开口管"声音本身像个人"。两个可以一起用：先用开口配出旁白，再交给卡字做画面。
+上游项目《开口》是《卡字》（让讲解动画卡在旁白的字上，https://github.com/syydaniel/kazi）的姊妹 skill。卡字管"画面跟着声音走"，克隆音管"声音本身像个人"。两个可以一起用：先用克隆音配出旁白，再交给卡字做画面。
 
-## 许可
+## 来源与许可
 
-MIT。三个克隆模型各自的许可：Qwen3-TTS 和 VoxCPM 是 Apache-2.0，LongCat-AudioDiT 是 MIT，都允许商用；用之前请再看一眼它们的最新许可。克隆别人的声音之前，请先取得本人同意。
+此版本更新了项目名称、安装路径和工具界面文字。代码使用 MIT 许可，文档使用 CC BY 4.0 许可。详见 [LICENSE](LICENSE)。
+
+三个克隆模型各自的许可：Qwen3-TTS 和 VoxCPM 是 Apache-2.0，LongCat-AudioDiT 是 MIT，都允许商用；用之前请再看一眼它们的最新许可。克隆别人的声音之前，请先取得本人同意。
