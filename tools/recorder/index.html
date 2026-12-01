@@ -24,7 +24,7 @@ h1{font-size:20px;margin:0;font-weight:650}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .intro{font-size:14px;color:var(--muted);white-space:pre-line}
 .mic{display:grid;gap:10px}
-.model-picker,.recording-steps{display:grid;gap:14px}
+.model-picker{display:grid;gap:14px}
 .model-picker select{width:100%;max-width:440px}
 .mic-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 select{flex:1 1 220px;min-width:0;font:inherit;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -93,21 +93,20 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
 <div class="wrap">
   <header>
     <h1 id="title"></h1>
-    <div class="sub" id="recordingSummary" hidden><span id="progress"></span> · <span id="localNote"></span></div>
+    <div class="sub"><span id="progress"></span> · <span id="localNote"></span></div>
   </header>
   <section class="card model-picker">
     <label id="modelLabel" for="ttsModel">选择配音模型</label>
     <select id="ttsModel" disabled><option value="">请选择模型</option></select>
     <div id="modelError" class="err" role="alert" hidden></div>
   </section>
-  <div class="recording-steps" id="recordingSteps" hidden>
   <div class="sub" id="outPath"></div>
 
   <section class="card intro" id="intro" hidden></section>
 
   <section class="card mic" aria-label="mic">
     <div class="mic-row">
-      <button id="enable" class="primary"></button>
+      <button id="enable" class="primary" disabled></button>
       <select id="device" hidden></select>
       <button id="noise" hidden></button>
       <span id="noiseResult" class="chip" hidden></span>
@@ -149,7 +148,6 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
   <section class="card" aria-label="progress">
     <div class="rows" id="grid"></div>
   </section>
-  </div>
 </div>
 
 <script>
@@ -660,10 +658,6 @@ function render(){
   $('#doneBanner').textContent = S.done || fmt(U.done, req.length);
 }
 
-function showRecordingSteps(){
-  $('#recordingSteps').hidden = false;
-  $('#recordingSummary').hidden = false;
-}
 const modelPicker = $('#ttsModel');
 let confirmedModel = '';
 modelPicker.onchange = async () => {
@@ -674,7 +668,7 @@ modelPicker.onchange = async () => {
   try {
     await put('/api/tts-model', JSON.stringify(choice), 'application/json');
     confirmedModel = choice;
-    showRecordingSteps();
+    $('#enable').disabled = false;
     $('#enable').focus();
   } catch (err) {
     modelPicker.value = confirmedModel;
@@ -695,7 +689,7 @@ $('#file').onchange = e => importFile(e.target.files[0]);
 $('#skipBtn').onclick = e => { e.currentTarget.blur(); toggleSkip(); };
 addEventListener('resize', () => { if (!$('#meterRow').hidden) resizeMeter(); });
 addEventListener('keydown', e => {
-  if ($('#recordingSteps').hidden) return;
+  if (!cur || (e.code === 'Space' && e.target === $('#enable'))) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   if (e.code === 'Space'){
     e.preventDefault();
