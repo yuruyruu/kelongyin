@@ -6,7 +6,7 @@
   python server.py --list recorder_list.json --out ref/raw [--port 8765] [--lang zh|en] [--no-asr]
 清单格式和每种条目（read / free / room / env / import）的写法见同目录的 README.md。
 
-输出（都在 --out 里）：
+输出（保存在当前录音目录，初次启动使用 --out）：
   <条目>_<序号>.wav   每一条录音（页面录的是 48 kHz 24 bit 单声道）；照稿念的条目旁边有同名 .txt，是一字不差的稿子
   takes.json          每一条的测量结果和识别结果
   skipped.json        跳过的条目
@@ -22,14 +22,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import numpy as np
 import soundfile as sf
-from model_choice import CHOICE_FILE, installed_models
+from folders import RecordingFolders, browse_folder
+from model_choice import installed_models
 
 HERE = Path(__file__).resolve().parent
 MAX_BODY = 80 * 1024 * 1024
@@ -54,15 +57,11 @@ ap.add_argument("--asr", default="mlx-community/whisper-large-v3-turbo", help="W
 ap.add_argument("--no-asr", action="store_true", help="不做文字核对（没有 mlx-whisper 时自动关闭）")
 A = ap.parse_args()
 
-OUT = Path(A.out).expanduser().resolve()
-OLD, ORIG = OUT / "_old", OUT / "_orig"
-STATE, SKIPS = OUT / "takes.json", OUT / "skipped.json"
 PORT = A.port
 LOCAL_MODELS = installed_models()
 
 lock = threading.Lock()
 jobs = queue.Queue()
-takes, skipped = {}, set()
 asr_note = {"status": "off" if A.no_asr else "loading"}
 
 
@@ -126,23 +125,6 @@ def load_list(path):
 CFG, LANG, TH, PLACES, ITEMS, SLOTS = load_list(A.list)
 
 
-def load_state():
-    if STATE.exists():
-        takes.update(json.loads(STATE.read_text("utf-8")))
-        for t in takes.values():
-            if t.get("asr", {}).get("status") == "pending":
-                t["asr"] = {"status": "unknown"}
-    if SKIPS.exists():
-        skipped.update(json.loads(SKIPS.read_text("utf-8")))
-
-
-def save_state():
-    tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(takes, ensure_ascii=False, indent=1), "utf-8")
-    tmp.replace(STATE)
-    SKIPS.write_text(json.dumps(sorted(skipped), ensure_ascii=False), "utf-8")
-
-
 # ---------- 测量 ----------
 
 def frames_db(y, sr, win):
@@ -173,7 +155,7 @@ def tail_drop(y, sr):
     return round(float(np.median(drops)), 1) if drops else None
 
 
-def room_floor(place):
+def room_floor(place, takes):
     """这个地点录过的房间声（取清单里同一地点最后一个 room 条目里最新的那条）"""
     best = None
     for it in ITEMS:
@@ -224,12 +206,12 @@ def analyze_room(y, sr, it):
     }
 
 
-def analyze_voice(y, sr, it, text):
+def analyze_voice(y, sr, it, text, takes):
     db = frames_db(y, sr, 0.05)
     peak = float(20 * np.log10(np.abs(y).max() + 1e-9))
     floor, speech = float(np.percentile(db, 10)), float(np.percentile(db, 90))
     snr = speech - floor
-    room = room_floor(it["place"]) if it["place"] else None
+    room = room_floor(it["place"], takes) if it["place"] else None
     snr_room = speech - room["median_db"] if room else None
     td = tail_drop(y, sr)
     on = np.where(db > speech - 25)[0]
@@ -265,12 +247,12 @@ def analyze_voice(y, sr, it, text):
     }
 
 
-def analyze(path, slot):
+def analyze(path, slot, takes):
     y, sr, ch = read_mono(path)
     if len(y) < sr * 0.5:
         raise ValueError("录音不到半秒")
     it = slot["item"]
-    res = analyze_room(y, sr, it) if it["type"] == "room" else analyze_voice(y, sr, it, slot.get("text", ""))
+    res = analyze_room(y, sr, it) if it["type"] == "room" else analyze_voice(y, sr, it, slot.get("text", ""), takes)
     res["channels"] = ch
     return res
 
@@ -360,6 +342,17 @@ def compare(want_text, heard):
     return round(sm.ratio(), 3), diffs
 
 
+def finish_asr(folder, name, stamp, result):
+    with lock:
+        if folder.takes.get(name, {}).get("stamp") != stamp:
+            return
+        folder.takes[name]["asr"] = result
+        try:
+            folder.save_state()
+        except OSError as exc:
+            print(f"无法保存 {folder.path} 的识别结果：{exc}", file=sys.stderr, flush=True)
+
+
 def whisper_worker():
     try:
         repo = A.asr
@@ -373,17 +366,14 @@ def whisper_worker():
         asr_note.update(status="off", error=str(e)[:200])
         print(f"文字核对关闭：{e}", file=sys.stderr, flush=True)
         while True:
-            name, stamp = jobs.get()
-            with lock:
-                if name in takes and takes[name].get("stamp") == stamp:
-                    takes[name]["asr"] = {"status": "off"}
-                    save_state()
+            folder, name, stamp = jobs.get()
+            finish_asr(folder, name, stamp, {"status": "off"})
     while True:
-        name, stamp = jobs.get()
+        folder, name, stamp = jobs.get()
         slot = SLOTS[name]
         try:
             res = mlx_whisper.transcribe(
-                str(OUT / f"{name}.wav"),
+                str(folder.path / f"{name}.wav"),
                 path_or_hf_repo=A.asr,
                 language=LANG,
                 initial_prompt="以下是普通话的句子。" if LANG == "zh" else None,
@@ -397,10 +387,7 @@ def whisper_worker():
                 asr = {"status": "done", "text": heard, "ratio": None, "diffs": []}
         except Exception as e:
             asr = {"status": "error", "error": str(e)[:200]}
-        with lock:
-            if name in takes and takes[name].get("stamp") == stamp:
-                takes[name]["asr"] = asr
-                save_state()
+        finish_asr(folder, name, stamp, asr)
 
 
 # ---------- 保存 ----------
@@ -422,22 +409,22 @@ def to_wav(src, dst):
     subprocess.run(cmd, check=True, capture_output=True, timeout=120)
 
 
-def store(name, wav_tmp, orig=None):
+def store(folder, name, wav_tmp, orig=None):
     slot = SLOTS[name]
-    stats = analyze(wav_tmp, slot)
+    stats = analyze(wav_tmp, slot, folder.takes)
     now = time.time()
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}"
-    target = OUT / f"{name}.wav"
+    target = folder.path / f"{name}.wav"
     with lock:
         if target.exists():
-            shutil.move(target, OLD / f"{name}_{stamp}.wav")
+            shutil.move(target, folder.path / "_old" / f"{name}_{stamp}.wav")
         wav_tmp.replace(target)
         if orig:
-            shutil.move(orig, ORIG / f"{name}_{stamp}{orig.suffix}")
+            shutil.move(orig, folder.path / "_orig" / f"{name}_{stamp}{orig.suffix}")
         if slot.get("text"):
-            (OUT / f"{name}.txt").write_text(slot["text"] + "\n", "utf-8")
+            (folder.path / f"{name}.txt").write_text(slot["text"] + "\n", "utf-8")
         it = slot["item"]
-        takes[name] = {
+        folder.takes[name] = {
             **stats,
             "stamp": stamp,
             "item": it["key"],
@@ -447,11 +434,11 @@ def store(name, wav_tmp, orig=None):
             "ref_text": slot.get("text"),
             "asr": {"status": "pending"} if it["type"] != "room" and not A.no_asr else {"status": "off"},
         }
-        skipped.discard(it["key"])
-        save_state()
-        result = dict(takes[name])
+        folder.skipped.discard(it["key"])
+        folder.save_state()
+        result = dict(folder.takes[name])
     if result["asr"]["status"] == "pending":
-        jobs.put((name, stamp))
+        jobs.put((folder, name, stamp))
     return result
 
 
@@ -486,24 +473,43 @@ class Handler(BaseHTTPRequestHandler):
     def host_ok(self):
         return self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
+    def folder(self):
+        key = self.headers.get("X-Recorder-Folder") or parse_qs(self.path.partition("?")[2]).get("folder", [None])[0]
+        # A page loaded before the folder chooser existed still posts to the
+        # startup directory. Another tab can choose a folder while it records.
+        if key:
+            folder = folders.opened.get(key)
+        elif self.headers.get("Referer") and self.path != "/api/state?current=1":
+            folder = startup_folder
+        else:
+            folder = folders.active
+        if folder is None:
+            self.send_json({"error": "录音目录已变更，请刷新页面"}, 409)
+        return folder
+
+    def state(self, folder):
+        return {
+            "title": CFG.get("title", ""), "intro": CFG.get("intro", ""), "done": CFG.get("done", ""),
+            "lang": LANG, "ui": CFG.get("ui", LANG), "out": str(folder.path), "folder": folder.key, "port": PORT,
+            "thresholds": TH, "places": PLACES, "asr": asr_note,
+            "items": public_items(), "takes": folder.takes, "skipped": sorted(folder.skipped), "tts_models": LOCAL_MODELS,
+        }
+
     def do_GET(self):
         if not self.host_ok():
             return self.send_json({"error": "bad host"}, 403)
         path = self.path.split("?")[0]
         if path == "/":
             return self.send_file(HERE / "index.html", "text/html; charset=utf-8")
+        folder = self.folder()
+        if folder is None:
+            return
         if path == "/api/state":
             with lock:
-                return self.send_json({
-                    "title": CFG.get("title", ""), "intro": CFG.get("intro", ""), "done": CFG.get("done", ""),
-                    "lang": LANG, "ui": CFG.get("ui", LANG), "out": str(OUT), "port": PORT,
-                    "thresholds": TH, "places": PLACES, "asr": asr_note,
-                    "items": public_items(), "takes": takes, "skipped": sorted(skipped),
-                    "tts_models": LOCAL_MODELS,
-                })
+                return self.send_json(self.state(folder))
         m = re.match(r"^/api/audio/([A-Za-z0-9_-]+)$", path)
-        if m and m[1] in SLOTS and (OUT / f"{m[1]}.wav").exists():
-            return self.send_file(OUT / f"{m[1]}.wav", "audio/wav")
+        if m and m[1] in SLOTS and (folder.path / f"{m[1]}.wav").exists():
+            return self.send_file(folder.path / f"{m[1]}.wav", "audio/wav")
         self.send_json({"error": "not found"}, 404)
 
     def read_body(self, limit):
@@ -517,6 +523,28 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok() or self.headers.get("X-Recorder") != "1":
             return self.send_json({"error": "forbidden"}, 403)
         path, _, query = self.path.partition("?")
+        folder = self.folder()
+        if folder is None:
+            return
+        if path in ("/api/folders/browse", "/api/folders/select"):
+            try:
+                request = json.loads(self.read_body(32768) or b"null")
+                if not isinstance(request, dict):
+                    raise ValueError("请输入文件夹路径")
+                if path.endswith("/browse"):
+                    return self.send_json(browse_folder(request.get("path")))
+                model = request.get("model")
+                if model and (not isinstance(model, str) or model not in LOCAL_MODELS):
+                    raise ValueError("模型不可用")
+                with lock:
+                    selected = folders.select(request.get("path"), model)
+                    return self.send_json(self.state(selected))
+            except PermissionError:
+                return self.send_json({"error": "没有访问此文件夹的权限，请选择可读写的目录"}, 403)
+            except NotADirectoryError:
+                return self.send_json({"error": "这个路径指向文件，请选择文件夹"}, 400)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return self.send_json({"error": str(exc)}, 400)
         if path == "/api/tts-model":
             body = self.read_body(1024)
             try:
@@ -527,10 +555,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "模型不可用"}, 400)
             try:
                 with lock:
-                    target = OUT / CHOICE_FILE
-                    tmp = target.with_suffix(".tmp")
-                    tmp.write_text(json.dumps({"model": choice}), "utf-8")
-                    tmp.replace(target)
+                    folder.save_model(choice)
             except OSError:
                 return self.send_json({"error": "无法保存模型选择"}, 500)
             return self.send_json({"model": choice})
@@ -540,9 +565,9 @@ class Handler(BaseHTTPRequestHandler):
             if m[1] not in {i["key"] for i in ITEMS} or body is None:
                 return self.send_json({"error": "bad request"}, 400)
             with lock:
-                (skipped.add if json.loads(body).get("skip") else skipped.discard)(m[1])
-                save_state()
-            return self.send_json({"skipped": sorted(skipped)})
+                (folder.skipped.add if json.loads(body).get("skip") else folder.skipped.discard)(m[1])
+                folder.save_state()
+            return self.send_json({"skipped": sorted(folder.skipped)})
         m = re.match(r"^/api/(take|import)/([A-Za-z0-9_-]+)$", path)
         if not m or m[2] not in SLOTS:
             return self.send_json({"error": "bad request"}, 400)
@@ -550,32 +575,29 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return self.send_json({"error": "bad request"}, 400)
         name = m[2]
-        tmp = OUT / f".{name}.incoming.wav"
-        orig = None
         try:
-            if m[1] == "take":
-                tmp.write_bytes(body)
-            else:
-                ext = re.search(r"(?:^|&)ext=([A-Za-z0-9]{1,5})(?:&|$)", query)
-                orig = OUT / f".{name}.incoming.{(ext[1] if ext else 'bin').lower()}"
-                orig.write_bytes(body)
-                to_wav(orig, tmp)
-            return self.send_json(store(name, tmp, orig))
+            with tempfile.TemporaryDirectory(prefix=".incoming-", dir=folder.path) as staging:
+                tmp = Path(staging) / "take.wav"
+                orig = None
+                if m[1] == "take":
+                    tmp.write_bytes(body)
+                else:
+                    ext = re.search(r"(?:^|&)ext=([A-Za-z0-9]{1,5})(?:&|$)", query)
+                    orig = Path(staging) / f"original.{(ext[1] if ext else 'bin').lower()}"
+                    orig.write_bytes(body)
+                    to_wav(orig, tmp)
+                return self.send_json(store(folder, name, tmp, orig))
         except Exception as e:
-            for p in (tmp, orig):
-                if p:
-                    p.unlink(missing_ok=True)
             return self.send_json({"error": f"读不了这段音频：{str(e)[:160]}"}, 400)
 
 
 if __name__ == "__main__":
-    for d in (OUT, OLD, ORIG):
-        d.mkdir(parents=True, exist_ok=True)
-    load_state()
+    folders = RecordingFolders(Path(A.out).expanduser().resolve())
+    startup_folder = folders.active
     if not A.no_asr:
         threading.Thread(target=whisper_worker, daemon=True).start()
     n = len(SLOTS)
     print(f"清单：{A.list}（{len(ITEMS)} 组，{n} 条）", flush=True)
-    print(f"保存到：{OUT}", flush=True)
+    print(f"保存到：{folders.active.path}", flush=True)
     print(f"打开 http://127.0.0.1:{PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

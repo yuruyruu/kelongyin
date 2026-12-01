@@ -14,6 +14,8 @@ python tools/recorder/server.py --list 录音清单.json --out ref/raw
 
 用浏览器打开 http://127.0.0.1:8765 。第一项是「选择配音模型」。选好本机模型后，点「开启麦克风」开始录音。选择会保存到本组录音目录。用其中的录音作为 `voice.py --ref` 时，配音会沿用所选模型。
 
+在「保存到」旁点「更改文件夹」，浏览本机目录或输入完整路径，再点「保存到这里」。新路径会自动创建。每个文件夹分别保存录音、进度和模型选择，切回原目录可以接着录。刷新页面或重启服务后会打开上次使用的目录。
+
 首次安装且菜单为空时，可在配音工具的 Python 环境中运行 `hf download mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`，下载完成后重启录音服务。
 
 菜单按本机已有的权重和运行环境显示模型。支持千问 Qwen3-TTS、OmniVoice 和 VoxCPM2。OmniVoice 与 VoxCPM2 原版通过本机的 `omnivoice-infer`、`voxcpm` 运行，支持 macOS 上 VoiceStudio 的默认安装位置，或已加入 PATH 的命令。VoxCPM2 原版在 Mac 上使用 CPU。

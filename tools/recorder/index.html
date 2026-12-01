@@ -24,6 +24,18 @@ h1{font-size:20px;margin:0;font-weight:650}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .intro{font-size:14px;color:var(--muted);white-space:pre-line}
 .mic{display:grid;gap:10px}
+.output-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.output-row button,.folder-nav button{font-size:14px;padding:5px 11px}
+#folderDialog{width:min(520px,calc(100% - 28px));max-height:90vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px}
+#folderDialog::backdrop{background:rgb(0 0 0 / 36%)}
+#folderDialog h2{font-size:18px;margin:0 0 14px}
+#folderDialog input{min-width:0;width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0 10px}
+.folder-nav,.folder-actions{display:flex;gap:8px;flex-wrap:wrap}
+.folder-actions{justify-content:flex-end;margin-top:14px}
+#folderList{display:grid;align-content:start;gap:2px;max-height:28vh;overflow:auto;margin:10px 0;border-block:1px solid var(--line);padding:5px 0}
+#folderList button{text-align:left;border:0;border-radius:5px;padding:6px 10px;overflow-wrap:anywhere}
+#folderList button:hover,#folderList button:focus-visible{background:var(--soft)}
+#folderList button::after{content:"›";float:right;color:var(--muted)}
 .model-picker{display:grid;gap:14px}
 .model-picker select{width:100%;max-width:440px}
 .mic-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -100,7 +112,28 @@ canvas{flex:1;min-width:0;height:44px;width:100%;display:block}
     <select id="ttsModel" disabled><option value="">请选择模型</option></select>
     <div id="modelError" class="err" role="alert" hidden></div>
   </section>
-  <div class="sub" id="outPath"></div>
+  <div class="output-row">
+    <span class="sub" id="outPath" aria-live="polite"></span>
+    <button id="changeFolder" type="button" disabled>更改文件夹</button>
+  </div>
+  <dialog id="folderDialog" aria-labelledby="folderTitle">
+    <h2 id="folderTitle">选择保存文件夹</h2>
+    <label for="folderPath" id="folderLabel">文件夹路径</label>
+    <input id="folderPath" type="text" autocomplete="off" spellcheck="false">
+    <div class="folder-nav">
+      <button id="folderHome" type="button">个人目录</button>
+      <button id="folderDesktop" type="button">桌面</button>
+      <button id="folderParent" type="button">上一级</button>
+      <button id="folderGo" type="button">查看子文件夹</button>
+    </div>
+    <div id="folderList"></div>
+    <div id="folderHint" class="sub">也可以直接输入新路径，保存时会创建文件夹。</div>
+    <div id="folderError" class="err" role="alert" hidden></div>
+    <div class="folder-actions">
+      <button id="folderCancel" type="button">取消</button>
+      <button id="folderUse" class="primary" type="button">保存到这里</button>
+    </div>
+  </dialog>
 
   <section class="card intro" id="intro" hidden></section>
 
@@ -155,6 +188,8 @@ const $ = s => document.querySelector(s);
 const L = {
 zh:{
   chooseModel:'选择配音模型', modelPrompt:'请选择模型', modelLocal:'{0}（本机）', noModel:'本机暂无可用的配音模型',
+  folderUI:{changeFolder:'更改文件夹',folderTitle:'选择保存文件夹',folderLabel:'文件夹路径',folderHome:'个人目录',folderDesktop:'桌面',
+    folderParent:'上一级',folderGo:'查看子文件夹',folderHint:'也可以直接输入新路径，保存时会创建文件夹。',folderCancel:'取消',folderUse:'保存到这里'}, emptyFolder:'没有子文件夹',
   noModelHelp:'请先安装兼容的本机配音引擎和模型，再重启录音服务。',
   title:'录音', local:'录音只保存在这台电脑上', savedTo:'保存到 {0}', progress:'必录 {0} / {1}',
   enable:'开启麦克风', noise:'快速测噪声（3 秒，不保存）', quietPls:'请保持安静…',
@@ -189,6 +224,8 @@ zh:{
 },
 en:{
   chooseModel:'Choose a voice model', modelPrompt:'Select a model', modelLocal:'{0} (local)', noModel:'No local voice model available',
+  folderUI:{changeFolder:'Change folder',folderTitle:'Choose a recording folder',folderLabel:'Folder path',folderHome:'Home',folderDesktop:'Desktop',
+    folderParent:'Up',folderGo:'Browse path',folderHint:'You can also enter a new path. It will be created when you save.',folderCancel:'Cancel',folderUse:'Save here'}, emptyFolder:'No subfolders',
   noModelHelp:'Install a compatible local voice engine and its model, then restart the recorder.',
   title:'Recorder', local:'Recordings stay on this computer', savedTo:'Saving to {0}', progress:'Required {0} / {1}',
   enable:'Turn on microphone', noise:'Quick noise check (3 s, not saved)', quietPls:'Stay quiet…',
@@ -240,7 +277,7 @@ function index(){
   S.items.forEach(it => it.slots.forEach(s => { const o = {...s, item:it}; SLOTS.push(o); BY[s.id] = o; }));
 }
 async function refresh(){
-  S = await (await fetch('/api/state')).json();
+  S = await (await fetch('/api/state?current=1')).json();
   index(); render();
 }
 const isSkipped = it => S.skipped.includes(it.key);
@@ -415,7 +452,7 @@ function stopRec(){
 }
 
 async function put(url, body, type){
-  const r = await fetch(url, {method:'PUT', headers:{'X-Recorder':'1','Content-Type':type}, body});
+  const r = await fetch(url, {method:'PUT', headers:{'X-Recorder':'1','X-Recorder-Folder':S.folder,'Content-Type':type}, body});
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
@@ -468,7 +505,10 @@ async function pollAsr(){
   try {
     while (Object.values(S.takes).some(t => t.asr && t.asr.status === 'pending')){
       await new Promise(r => setTimeout(r, 900));
-      const fresh = await (await fetch('/api/state')).json();
+      const response = await fetch('/api/state?folder=' + S.folder);
+      if (!response.ok) break;
+      const fresh = await response.json();
+      if (fresh.folder !== S.folder) continue;
       S.takes = fresh.takes; S.asr = fresh.asr;
       render();
     }
@@ -506,7 +546,7 @@ function selectTake(id){
 
 function playTake(){
   if (!S.takes[cur] || !canIdle()) return;
-  player.src = '/api/audio/' + cur + '?t=' + S.takes[cur].stamp;
+  player.src = '/api/audio/' + cur + '?folder=' + S.folder + '&t=' + S.takes[cur].stamp;
   player.currentTime = 0; player.play();
 }
 
@@ -529,6 +569,7 @@ function render(){
   if (!s) return;
   const it = s.item, take = S.takes[cur], th = S.thresholds;
   const skippedNow = isSkipped(it);
+  $('#changeFolder').disabled = !canIdle() || modelSaving;
 
   const label = slotLabel(s);
   $('#tagName').textContent = it.key + ' · ' + (it.title || U.type[it.type]) + (label ? ' · ' + label : '');
@@ -659,11 +700,13 @@ function render(){
 }
 
 const modelPicker = $('#ttsModel');
-let confirmedModel = '';
+let confirmedModel = '', modelSaving = false;
 modelPicker.onchange = async () => {
   const choice = modelPicker.value;
   if (!choice) return;
+  modelSaving = true;
   modelPicker.disabled = true;
+  render();
   $('#modelError').hidden = true;
   try {
     await put('/api/tts-model', JSON.stringify(choice), 'application/json');
@@ -675,7 +718,94 @@ modelPicker.onchange = async () => {
     $('#modelError').textContent = err.message;
     $('#modelError').hidden = false;
   } finally {
+    modelSaving = false;
     modelPicker.disabled = false;
+    render();
+  }
+};
+const folderDialog = $('#folderDialog'), folderPath = $('#folderPath');
+let browseSerial = 0, parentPath = '', folderSaving = false;
+
+function folderError(message){
+  $('#folderError').textContent = message;
+  $('#folderError').hidden = !message;
+}
+
+async function browseFolder(path){
+  const serial = ++browseSerial;
+  const list = $('#folderList');
+  list.replaceChildren();
+  folderError('');
+  parentPath = '';
+  $('#folderParent').disabled = true;
+  folderPath.value = path;
+  try {
+    const result = await put('/api/folders/browse', JSON.stringify({path}), 'application/json');
+    if (serial !== browseSerial || !folderDialog.open) return;
+    folderPath.value = result.path;
+    parentPath = result.parent;
+    $('#folderParent').disabled = parentPath === result.path;
+    for (const name of result.children){
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.onclick = () => browseFolder(result.path.replace(/\/$/, '') + '/' + name);
+      list.append(button);
+    }
+    if (!result.children.length){
+      const hint = document.createElement('span');
+      hint.className = 'sub'; hint.textContent = U.emptyFolder;
+      list.append(hint);
+    }
+  } catch (err){
+    if (serial === browseSerial) folderError(err.message);
+  }
+}
+
+function showFolderDialog(){
+  if (!canIdle() || modelSaving) return;
+  player.pause();
+  folderDialog.showModal();
+  browseFolder(S.out);
+  folderPath.focus();
+}
+$('#changeFolder').onclick = showFolderDialog;
+$('#folderHome').onclick = () => browseFolder('~');
+$('#folderDesktop').onclick = () => browseFolder('~/Desktop');
+$('#folderParent').onclick = () => browseFolder(parentPath);
+$('#folderGo').onclick = () => browseFolder(folderPath.value);
+folderPath.oninput = () => {
+  ++browseSerial;
+  parentPath = '';
+  $('#folderList').replaceChildren();
+  $('#folderParent').disabled = true;
+  folderError('');
+};
+folderPath.onkeydown = e => {
+  if (e.key === 'Enter'){ e.preventDefault(); $('#folderUse').click(); }
+};
+$('#folderCancel').onclick = () => folderDialog.close();
+folderDialog.oncancel = e => { if (folderSaving) e.preventDefault(); };
+$('#folderUse').onclick = async () => {
+  if (folderSaving) return;
+  ++browseSerial;
+  folderSaving = true;
+  for (const field of folderDialog.querySelectorAll('button,input')) field.disabled = true;
+  folderError('');
+  try {
+    const next = await put('/api/folders/select', JSON.stringify({path:folderPath.value, model:confirmedModel}), 'application/json');
+    S = next; index();
+    const first = SLOTS.find(slot => !S.takes[slot.id] && !isSkipped(slot.item)) || SLOTS[0];
+    cur = first?.id;
+    quickFloor = null; $('#noiseResult').hidden = true;
+    $('#outPath').textContent = fmt(U.savedTo, S.out);
+    setCue(''); render(); pollAsr();
+    folderDialog.close();
+  } catch (err){ folderError(err.message); }
+  finally {
+    folderSaving = false;
+    for (const field of folderDialog.querySelectorAll('button,input')) field.disabled = false;
+    $('#folderParent').disabled = !parentPath || parentPath === folderPath.value;
   }
 };
 $('#enable').onclick = () => startMic();
@@ -689,7 +819,7 @@ $('#file').onchange = e => importFile(e.target.files[0]);
 $('#skipBtn').onclick = e => { e.currentTarget.blur(); toggleSkip(); };
 addEventListener('resize', () => { if (!$('#meterRow').hidden) resizeMeter(); });
 addEventListener('keydown', e => {
-  if (!cur || (e.code === 'Space' && e.target === $('#enable'))) return;
+  if (folderDialog.open || !cur || (e.code === 'Space' && e.target.closest('button') && e.target !== $('#rec'))) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   if (e.code === 'Space'){
     e.preventDefault();
@@ -718,6 +848,7 @@ refresh().then(() => {
     $('#modelError').textContent = U.noModelHelp;
     $('#modelError').hidden = false;
   }
+  for (const [id, label] of Object.entries(U.folderUI)) document.getElementById(id).textContent = label;
   $('#localNote').textContent = U.local;
   $('#outPath').textContent = fmt(U.savedTo, S.out);
   if (S.intro){ $('#intro').hidden = false; $('#intro').textContent = S.intro; }
