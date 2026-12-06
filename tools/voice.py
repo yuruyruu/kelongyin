@@ -30,7 +30,7 @@ from recorder.model_choice import CLI_MODELS, VOX_MLX, model_for_reference
 
 ap = argparse.ArgumentParser()
 ap.add_argument("script"); ap.add_argument("out")
-ap.add_argument("--ref", default=str(Path(__file__).with_name("ref.wav")))
+ap.add_argument("--ref")
 ap.add_argument("--takes", type=int, default=4)
 ap.add_argument("--only", default="")
 ap.add_argument("--model")
@@ -47,6 +47,11 @@ ap.add_argument("--temperature", type=float, default=None)
 ap.add_argument("--chunk-words", type=int, default=0)
 ap.add_argument("--fit-rate", action="store_true")
 pre, _ = ap.parse_known_args()
+default_voice = Path.home() / ".local/share/kelongyin/默认声音"
+if not (pre.voice or pre.ref or pre.voiceprint or pre.voiceprint_only) and (default_voice / "voice.json").is_file():
+    pre.voice = str(default_voice)
+    ap.set_defaults(voice=pre.voice)
+ap.set_defaults(ref=str(Path(__file__).with_name("ref.wav")))
 cfg = {}
 if pre.voice:   # 声音包：ref.wav（已经加快过）、ref.txt、voiceprint.npy、like.npy、voice.json（只借音色的包没有 ref）
     V = Path(pre.voice); cfg = json.loads((V/"voice.json").read_text("utf-8")) if (V/"voice.json").exists() else {}
